@@ -2800,6 +2800,8 @@ function moWall(x1,y1,x2,y2,hh,col){
  ctx.strokeStyle=col+'.8)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(ax,ab);ctx.lineTo(bx2,bb);ctx.moveTo(ax,at);ctx.lineTo(bx2,bt);ctx.stroke();
 }
 function moGCircle(x,y,r,n){ctx.beginPath();let px=x+r,py=y;for(let k=1;k<=n;k++){const a=k/n*6.2832,qx=x+Math.cos(a)*r,qy=y+Math.sin(a)*r;moSeg(px,py,qx,qy,0);px=qx;py=qy}ctx.stroke()}
+/* ajudantes colados no jogador ficariam gigantes na frente da camera */
+function moLonge(x,y){return moPr(x,y)&&moPF>70}
 function moBill(x,y,r,fn){
  if(!moPr(x,y))return;
  const sx=moPX,sc=moPS,gy=moHy+MO_CAM*sc,cy=moHy+(MO_CAM-r*.9)*sc,sd=Math.min(sc,H*1.1/Math.max(r,4));
@@ -2862,11 +2864,11 @@ function moFpExtras(E){
  if(moDefined('itFruits'))for(const f of itFruits)add(f.x,f.y,B(f.x,f.y,14,()=>{ctx.globalAlpha=f.life<4&&Math.floor(t*10)%2?.4:1;itDrawFruit(f.x,f.y,f.k,f.leg,t+f.ph);ctx.globalAlpha=1}));
  if(moDefined('itMachs'))for(const m of itMachs)add(m.x,m.y,B(m.x,m.y,20,()=>itDrawMach(m)));
  if(moDefined('itUfos'))for(const u of itUfos)add(u.x,u.y,B(u.x,u.y,26,()=>itDrawUfo(u)));
- if(moDefined('itRobot')&&itRobot){const r=itRobot;add(r.x,r.y,B(r.x,r.y,16,()=>{const bt=r.bt;r.bt=0;try{itDrawRobot(r)}finally{r.bt=bt}}))}
+ if(moDefined('itRobot')&&itRobot&&moLonge(itRobot.x,itRobot.y)){const r=itRobot;add(r.x,r.y,B(r.x,r.y,16,()=>{const bt=r.bt;r.bt=0;try{itDrawRobot(r)}finally{r.bt=bt}}))}
  /* pets */
  if(moDefined('petS')&&petS){const now=performance.now()/1000;
-  if(petFur)add(petFur.x,petFur.y,B(petFur.x,petFur.y,12,()=>furDraw(petFur.x,petFur.y,.8,now,{hop:petFur.mv||0,blink:petFur.bl<.12})));
-  const pc=petCur();if(pc)add(petS.x,petS.y,B(petS.x,petS.y,16,()=>petDraw(pc.id,petS.x,petS.y,1.05,now)))}
+  if(petFur&&moLonge(petFur.x,petFur.y))add(petFur.x,petFur.y,B(petFur.x,petFur.y,12,()=>furDraw(petFur.x,petFur.y,.8,now,{hop:petFur.mv||0,blink:petFur.bl<.12})));
+  const pc=petCur();if(pc&&moLonge(petS.x,petS.y))add(petS.x,petS.y,B(petS.x,petS.y,16,()=>petDraw(pc.id,petS.x,petS.y,1.05,now)))}
  /* bola de fogo */
  if(moDefined('muFire')&&muFire&&muFire.h){const h=muFire.h;add(h.x,h.y,()=>moBill(h.x,h.y,(h.r||13)+30,()=>{const pul=Math.sin(t*14);ctx.fillStyle='rgba(255,107,45,.35)';dot(0,0,28+pul*3);ctx.fillStyle='#ff6b2d';dot(0,0,13);ctx.fillStyle='#fde047';dot(0,2,8);ctx.fillStyle='#fff';dot(0,3,4)}))}
 }
