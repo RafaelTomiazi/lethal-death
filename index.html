@@ -981,6 +981,8 @@ function openMenu(title){if(title==='Pausado')pauseGame();else openHub('bosses')
 function closeMenu(){hubTab=null;show('sMenu',false);show('sPause',false);if(running){paused=false;last=performance.now()}}
 const uiBlocked=()=>!!hubTab||!$('sPause').hidden||!$('sAway').hidden;
 
+/* melhorias: preço sobe 25% por nível, máximo 15 (quem já passou mantém) */
+const UP_MAX=15,upCost=lv=>Math.round(250*Math.pow(1.25,lv)/10)*10;
 /* ----- grupos do menu: 5 botões grandes, cada um com suas abas ----- */
 const UI_GRP=[
  {id:'comprar',e:'🛒',n:'Comprar',tabs:['loja','idle','pizzaria','gamepass']},
@@ -1301,15 +1303,15 @@ TABS.push({id:'loja',emoji:'🛒',nome:'Loja',start:true,
  render(el){
   const ups=[['speed','🏃','Velocidade','Você anda mais rápido'],['magnet','🧲','Ímã','Puxa a aura de mais longe'],['blast','💥','Explosão','Explosão maior e mais forte']];
   el.innerHTML=`<h2>🛒 Loja</h2><p class="saldo">💰 Saldo: <b>${fmtNum(balance())}</b> aura</p><small>Gastar aura não baixa o seu nível. 😉</small>
-  <h3>💪 Melhorias</h3><div class="grid">${ups.map(([k,em,n,d])=>{const lv=save.upgrades[k]||0,cost=(lv+1)*250;
-   return `<div class="cardx"><span class="em">${em}</span><b>${n} · nível ${lv}</b><small>${d}</small><button data-act="up" data-arg="${k}" ${balance()>=cost?'':'disabled'}>Comprar <span class="price">${fmtNum(cost)}</span></button></div>`}).join('')}</div>
+  <h3>💪 Melhorias</h3><div class="grid">${ups.map(([k,em,n,d])=>{const lv=save.upgrades[k]||0,cost=upCost(lv),max=lv>=UP_MAX;
+   return `<div class="cardx"><span class="em">${em}</span><b>${n} · nível ${lv}/${UP_MAX}</b><small>${d}</small>${max?'<button disabled>⭐ Máximo!</button>':`<button data-act="up" data-arg="${k}" ${balance()>=cost?'':'disabled'}>Comprar <span class="price">${fmtNum(cost)}</span></button>`}</div>`}).join('')}</div>
   <h3>🛡️ Armaduras</h3><div class="grid">${ARMORS.map((a,i)=>{const own=save.ownedArmors.includes(a.n),eq=save.armor===a.n;
    const btn=eq?'<button disabled>✔ Equipada</button>':own?`<button data-act="armor" data-arg="${i}">Equipar</button>`:`<button data-act="armor" data-arg="${i}" ${balance()>=a.cost?'':'disabled'}>Comprar <span class="price">${fmtNum(a.cost)}</span></button>`;
    return `<div class="cardx${eq?' on':''}"><canvas width="96" height="96" data-i="${i}"></canvas><b>${esc(a.n)}</b><small>${a.hp?'+'+a.hp+' vida':'sem bônus'}${a.speed?' · +'+a.speed+' velocidade':''}</small>${btn}</div>`}).join('')}</div>`;
   el.querySelectorAll('canvas').forEach(cn=>{try{const a=ARMORS[+cn.dataset.i];paintOn(cn,(w,h)=>{drawReaper(w/2,h*.56,2.1,'#a855f7',.3,0);drawArmor(w/2,h*.56,2.1,a.n)})}catch(e){}});
  },
  click(act,arg){
-  if(act==='up'){const k=arg,cost=((save.upgrades[k]||0)+1)*250;if(!spend(cost))return;save.upgrades[k]=(save.upgrades[k]||0)+1;uiSave();toast('💪 Melhoria subiu!','#a855f7');refreshHub()}
+  if(act==='up'){const k=arg,lv=save.upgrades[k]||0,cost=upCost(lv);if(lv>=UP_MAX||!spend(cost))return;save.upgrades[k]=(save.upgrades[k]||0)+1;uiSave();toast('💪 Melhoria subiu!','#a855f7');refreshHub()}
   if(act==='armor'){const a=ARMORS[+arg];if(!a)return;
    if(!save.ownedArmors.includes(a.n)){if(!spend(a.cost))return;save.ownedArmors.push(a.n)}
    save.armor=a.n;recalcMax();uiSave();toast('🛡️ Equipada: '+a.n,'#22d3ee');refreshHub()}
@@ -4813,6 +4815,105 @@ MOD.reset.push(()=>{vvWx=[]});
 MOD.drawUnder.push(()=>{vvChestDraw();vvEvDrawUnder()});
 MOD.drawOver.push(()=>{vvThiefDraw();vvEvDrawOver();if(!save.fp)vvWxDraw()});
 MOD.drawScreen.push(()=>{if(running&&P&&!spectator)vvEvDrawScreen()});
+
+/* ===== 8a-economia.js ===== */
+/* ---------- economia (8a): revisão de ganhos ---------- */
+/* Fábrica idle rendia mais que jogar (1 Lua = 600/s; jogando no fim ~300/s).
+   Novo alvo: tempo de retorno cresce a cada gerador, idle fica ~10-25% do ganho jogando.
+   Custos, compras e save.aura não mudam; só a produção dos geradores caros. */
+const EC_RATE={vela:3,torre:8,portal:20,lua:60};
+ID_GENS.forEach(g=>{if(EC_RATE[g.k]!==undefined)g.r=EC_RATE[g.k]});
+/* o pote nunca encolhe por causa da produção menor (o teto idMax caiu) */
+const ecIdTick=idTick;
+idTick=function(){const p=save.idPot,r=ecIdTick();if(save.idPot<p)save.idPot=p;return r};
+
+/* ===== 8b-ajustes.js ===== */
+/* ===== 8b-ajustes.js (prefixo aj2): desempenho do modo infantil e ladrãozinho levando dano de tudo ===== */
+
+/* ---------- 1) bichinhos fofos do infantil em figurinhas prontas (cache) ----------
+   nfCute desenhava dezenas de caminhos por bicho a cada quadro. Agora cada bicho é
+   desenhado uma vez num canvas pequeno por cor/forma/tamanho/piscada/quadro e depois
+   só é carimbado com drawImage. O balanço (bob) continua suave: é aplicado na hora. */
+const aj2Cute=nfCute;
+let aj2Spr=new Map();
+const AJ2_TAU=6.2832,AJ2_Q=12;
+const aj2Mod=(a,m)=>((a%m)+m)%m;
+const aj2Pis=ph=>aj2Mod(ph*1.1,3)<.13;
+/* quadro da animação própria de cada forma (asa/pata batem, gota estica, nave pisca luzes) */
+function aj2Anim(k,ph){
+ if(k==='asa'||k==='pata')return Math.round(aj2Mod(ph*9,AJ2_TAU)/AJ2_TAU*AJ2_Q)%AJ2_Q;
+ if(k==='gota')return Math.round(aj2Mod(ph*6,AJ2_TAU)/AJ2_TAU*AJ2_Q)%AJ2_Q;
+ if(k==='nave')return aj2Mod(Math.floor(ph*3),6);
+ return 0;
+}
+/* acha uma fase "modelo" com o mesmo quadro e a mesma piscada (só ao criar a figurinha) */
+function aj2Fase(k,a,p){
+ for(let j=0;j<4000;j++){const ph=j*.005;if(aj2Pis(ph)===p&&aj2Anim(k,ph)===a)return ph}
+ return null;
+}
+function aj2Fig(r,q,ph,fl){
+ const rr=Math.round(r*2)/2,p=aj2Pis(ph),a=aj2Anim(q.k,ph),ds=DPR||1;
+ const key=q.c+'|'+q.k+'|'+(q.b?1:0)+(q.cr?1:0)+(q.ch?1:0)+(q.g?1:0)+(q.o?1:0)+'|'+rr+'|'+(fl?1:0)+'|'+(p?1:0)+'|'+a+'|'+ds;
+ let s=aj2Spr.get(key);if(s!==undefined)return s;
+ if(aj2Spr.size>1600)aj2Spr=new Map();
+ const ph0=aj2Fase(q.k,a,p);
+ if(ph0===null){aj2Spr.set(key,null);return null}
+ const S=Math.ceil(rr*2.1+6),c=document.createElement('canvas');c.width=c.height=Math.ceil(S*2*ds);
+ const g=c.getContext('2d');if(!g||!g.setTransform){aj2Spr.set(key,null);return null}
+ const old=ctx;ctx=g;
+ try{g.setTransform(ds,0,0,ds,0,0);aj2Cute(S,S-Math.sin(ph0*5)*rr*.05,rr,q,ph0,fl)}finally{ctx=old}
+ s={c,S,rr};aj2Spr.set(key,s);return s;
+}
+nfCute=function(x,y,r,q,ph,fl){
+ if(save.fp||!q||!(r>0&&r<60)||typeof q.c!=='string'||q.c[0]!=='#')return aj2Cute(x,y,r,q,ph,fl);
+ let s=null;try{const m=ctx.getTransform?ctx.getTransform():null;if(!m||Math.abs(m.a)<=(DPR||1)*1.3&&!m.b)s=aj2Fig(r,q,ph,!!fl)}catch(e){s=null}
+ if(!s)return aj2Cute(x,y,r,q,ph,fl);
+ const k=r/s.rr,h=s.S*k,by=Math.sin(ph*5)*r*.05;
+ ctx.drawImage(s.c,x-h,y+by-h,h*2,h*2);
+};
+/* prepara as figurinhas comuns antes da partida, para não engasgar no meio */
+MOD.reset.push(()=>{
+ if(typeof nfOn!=='function'||!nfOn()||save.fp)return;
+ try{for(const ty in NF_FOE){const F=FOES[ty];if(!F||!(F.r>0))continue;const q=NF_FOE[ty],r=F.r*1.1;
+  for(const fl of [false,true])for(let j=0;j<AJ2_Q;j++){const ph=j/AJ2_Q*AJ2_TAU/9+.3;aj2Fig(r,q,ph,fl)}}}catch(e){}
+});
+
+/* ---------- 2) ladrãozinho leva dano de torreta, pets, explosão, raio dos discos... ---------- */
+const aj2Th=()=>typeof vvThief!=='undefined'&&vvThief&&running&&!inBelly?vvThief:null;
+function aj2Dano(d){const h=aj2Th();if(!h||!(d>0))return;h.hp-=d;h.flash=.08}
+/* hurt(): se o alvo for o ladrão, só tira vida (quem cuida da captura é o 89) */
+const aj2Hurt=hurt;
+hurt=function(f,d){if(f&&f===aj2Th())return aj2Dano(d);return aj2Hurt(f,d)};
+/* nearest(): o ladrão vira alvo da mira automática, torreta, pets, discos e tiros teleguiados */
+const aj2Near=nearest;
+nearest=function(x,y){
+ const best=aj2Near(x,y),h=aj2Th();if(!h)return best;
+ const dh=(h.x-x)**2+(h.y-y)**2;if(dh>=700*700)return best;
+ if(!best||dh<(best.x-x)**2+(best.y-y)**2)return h;
+ return best;
+};
+/* pets de gelo/fogo em área */
+const aj2PetNear=petFoesNear;
+petFoesNear=function(x,y,r){const a=aj2PetNear(x,y,r),h=aj2Th();if(h&&(h.x-x)**2+(h.y-y)**2<(r+16)**2)a.push(h);return a};
+/* bomba */
+const aj2Bomb=explodeBomb;
+explodeBomb=function(s){aj2Bomb(s);const h=aj2Th();if(h&&s&&Math.hypot(h.x-s.x,h.y-s.y)<146)aj2Dano(s.dmg*3.2)};
+/* explosão de aura (blast) */
+const aj2Blast=blast;
+blast=function(){
+ const ok=meter>=100&&running&&!paused;
+ const l=lvlOf(save.aura),m=(1+l*.1)*(1+save.upgrades.blast*.12),R=210+Math.min(l,60)*6+save.upgrades.blast*24;
+ const r=aj2Blast.apply(this,arguments);
+ const h=aj2Th();if(ok&&meter<100&&h&&P&&Math.hypot(h.x-P.x,h.y-P.y)<R+16)aj2Dano(90*m);
+ return r;
+};
+/* queimadura dos pets e tornado (área em volta do jogador) */
+let aj2Torn=-1;
+MOD.update.push(dt=>{
+ const h=aj2Th();if(!h)return;
+ if(h.petBurn>0){h.petBurn-=dt;aj2Dano((h.petDps||0)*dt)}
+ if(typeof itTornT!=='undefined'&&P){if(aj2Torn>=0&&itTornT>aj2Torn&&Math.hypot(h.x-P.x,h.y-P.y)<136)aj2Dano(25*(1+bonus('dmg')));aj2Torn=itTornT}
+});
 
 /* ===== 90-inicio.js ===== */
 const ro=new ResizeObserver(()=>{resize();draw()});ro.observe(cv);
