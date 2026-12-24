@@ -985,7 +985,7 @@ const uiBlocked=()=>!!hubTab||!$('sPause').hidden||!$('sAway').hidden;
 const UI_GRP=[
  {id:'comprar',e:'🛒',n:'Comprar',tabs:['loja','idle','pizzaria','gamepass']},
  {id:'bichos',e:'🐾',n:'Bichos',tabs:['pets','squishy','mochila']},
- {id:'aventura',e:'🗺️',n:'Aventura',tabs:['mapas','bosses','renascer','criativo']},
+ {id:'aventura',e:'🗺️',n:'Aventura',tabs:['mapas','bosses','evolucoes','renascer','criativo']},
  {id:'premios',e:'🏆',n:'Prêmios',tabs:['diario','cq','finais','codigos']},
  {id:'mais',e:'⚙️',n:'Mais',tabs:['opcoes','ajuda']}];
 function uiGrpOf(id){return UI_GRP.find(G=>G.tabs.includes(id))||UI_GRP[UI_GRP.length-1]}
@@ -3914,6 +3914,10 @@ const CQ_BAU=[30,50,80,120,160,200,300];
 const cqVal=c=>{let v=0;try{v=+c.v()||0}catch(e){}return v};
 function cqChecar(){
  if(creative)return;let novo=0;
+ /* save antigo: dá de uma vez, em silêncio, as figurinhas já conquistadas */
+ if(!save.cqInit){let n=0,s=0;for(const c of CQ)if(!save.cqGot[c.id]&&cqVal(c)>=c.m){save.cqGot[c.id]=1;n++;s+=c.p}save.cqInit=1;if(n){giveAura(s);persist();setTimeout(()=>{try{banner('⭐ Você já tinha '+n+' figurinhas! +'+s+' aura','#ffc94d',3.5)}catch(e){}},2500)}return}
+ /* não cobre menus nem a tela de volta */
+ if(hubTab||!$('sAway').hidden)return;
  for(const c of CQ){if(save.cqGot[c.id]||cqVal(c)<c.m)continue;
   save.cqGot[c.id]=1;novo++;giveAura(c.p);
   try{banner('🏆 '+c.e+' '+c.n+'! +'+c.p+' aura','#ffc94d',3);sfx('lvl')}catch(e){}
@@ -4216,7 +4220,7 @@ MOD.always.push(dt=>{
  idSaveT-=dt;idUiT-=dt;
  if(idUiT<=0){idUiT=.5;const s=idTick();
   if(s>=60&&idRate()>0&&!idOff){idOff=1;const g=Math.floor(Math.min(idMax(),idRate()*s));
-   if(g>0)setTimeout(()=>{toast('🏭 Sua fábrica fez +'+fmtNum(g)+' aura enquanto você saiu! Toque no pote 🏺','#ffc94d');idOff=0},1500);else idOff=0}
+   if(g>0){const idMsg=()=>{if(!$('sAway').hidden)return setTimeout(idMsg,800);toast('🏭 Sua fábrica fez +'+fmtNum(g)+' aura enquanto você saiu! Toque no pote 🏺','#ffc94d');idOff=0};setTimeout(idMsg,1500)}else idOff=0}
   if(hubTab==='idle')idLive()}
  if(idSaveT<=0){idSaveT=10;try{persist()}catch(e){}}
 });
@@ -4288,9 +4292,11 @@ MOD.kill.push(f=>{if(running&&!creative)pgXP+=1});
 MOD.bossDie.push(()=>{if(!creative)pgXP+=8});
 MOD.die.push(()=>pgClose());
 
+let pgBossAt=0;
 function pgCanOffer(){
  if(!running||paused||spectator||creative||!save.tutDone||inBelly||!P)return false;
  if(t<25)return false;
+ if(boss){if(!pgBossAt)pgBossAt=t;if(t-pgBossAt<6)return false}else pgBossAt=0;
  const gap=Math.max(18,28-pgLv*1.5);return t-pgLast>=gap&&pgXP>=pgNeed(pgLv);
 }
 MOD.update.push(dt=>{
@@ -4352,7 +4358,7 @@ TABS.push({id:'renascer',emoji:'🌟',nome:'Renascer',
   if(!pgUnlocked()){el.innerHTML=`<h2>🌟 Renascer</h2><p style="font-size:18px">🔒 Vença 3 bosses para liberar! (${Math.min(3,save.bosses)}/3)</p><p>Depois você pode começar de novo mais forte. 💪</p>`;return}
   const nw=pgNewStars();
   const ask=pgAsk===0?`<button class="big hot" data-act="r1" style="min-height:56px" ${nw?'':'disabled'}>🌟 Renascer e ganhar ${nw} ⭐</button>`
-   :`<p style="font-size:18px">❓ Tem certeza? A partida de agora acaba.<br>✅ Você NÃO perde nada: aura, pets, figurinhas e loja ficam.</p>
+   :`<p style="font-size:18px">❓ Tem certeza?${running?' A partida de agora acaba.':''}<br>✅ Você NÃO perde nada: aura, pets, figurinhas e loja ficam.</p>
 <button class="big hot" data-act="r2" style="min-height:56px">✅ Sim, renascer!</button> <button class="big" data-act="r0" style="min-height:56px">❌ Não</button>`;
   el.innerHTML=`<h2>🌟 Renascer</h2><p style="font-size:18px">Comece de novo mais forte! 💪<br>Ganhe ⭐ estrelas de alma com sua aura e compre poderes para sempre.</p>
 <p style="font-size:18px">⭐ Você tem: <b>${save.pgStars}</b> · Novas para pegar: <b>${nw}</b> · 🔁 Renasceu ${save.pgReb}x</p>
@@ -4550,6 +4556,263 @@ MOD.reset.push(()=>{
  try{for(const ty in GF_DRAW){const F=FOES[ty];if(!F||F.draw)continue;const fr=GF_FR[ty];
   for(let k=0;k<GF_Q;k++)for(const fl of [0,1])gfFig({type:ty,r:F.r,ph:k*6.2832/GF_Q/fr+1e-4,flash:fl})}}catch(e){}
 });
+
+/* ===== 88-evolucoes.js ===== */
+/* ---------- 88 evoluções de armas (prefixo ev) ----------
+ Na partida: X abates com uma arma + 1 cartão parceiro (86) = a arma evolui (mais forte, visual novo).
+ Save: save.evSeen = ids das evoluções já descobertas (livro 📖). */
+save.evSeen=Array.isArray(save.evSeen)?save.evSeen.filter(x=>typeof x==='string'):[];
+const EV_LIST=[
+ {id:'rei',w:0,k:'dmg',need:25,e:'👑',n:'Lâmina do Rei',c:'#e9d5ff',d:'Corta 3 de uma vez!',mul:1.6,r:1.8,pierce:3},
+ {id:'trovao',w:1,k:'speed',need:25,e:'⚡',n:'Escopeta Trovão',c:'#fde047',d:'Mais balas, mais longe!',mul:1.4,extra:4,life:1.6},
+ {id:'foice',w:2,k:'dmg',need:20,e:'🌙',n:'Foice Gigante',c:'#ff6b8a',d:'Foice ENORME!',mul:1.5,r:2.2},
+ {id:'arco',w:3,k:'mag',need:30,e:'🌈',n:'Raio Arco-Íris',c:'#ffffff',d:'Atravessa tudo!',mul:1.3,pierce:8,rainbow:true},
+ {id:'tempestade',w:4,k:'aura',need:25,e:'👻',n:'Tempestade de Almas',c:'#fff4b8',d:'Muitas almas caçadoras!',mul:1.3,extra:2},
+ {id:'fenix',w:5,k:'hp',need:20,e:'🔥',n:'Lança Fênix',c:'#ff9a3c',d:'3 lanças de fogo!',mul:1.4,extra:2}];
+let evK={},evOn={},evChk=0,evBarT=0,evGlow=0;
+const evFor=i=>EV_LIST.find(e=>e.w===i);
+const evHas=e=>((typeof pgPick==='object'&&pgPick&&pgPick[e.k])||0)>0;
+const evCard=k=>(typeof PG_CARDS!=='undefined'&&PG_CARDS.find(c=>c.k===k))||{e:'⭐',n:k};
+const evWName=i=>(WEAPONS[i]&&WEAPONS[i].n)||'?';
+
+MOD.reset.push(()=>{evK={};evOn={};evChk=0;evGlow=0});
+MOD.kill.push(f=>{if(running&&!creative&&evFor(wi))evK[wi]=(evK[wi]||0)+1});
+MOD.update.push(dt=>{
+ evChk-=dt;if(evChk>0)return;evChk=.4;
+ for(const e of EV_LIST){if(evOn[e.id]||(evK[e.w]||0)<e.need||!evHas(e))continue;evGo(e)}
+});
+function evGo(e){
+ evOn[e.id]=true;const novo=!save.evSeen.includes(e.id);
+ if(novo){save.evSeen.push(e.id);try{persist()}catch(x){}}
+ try{banner(e.e+' EVOLUIU! '+e.n+(novo?' ✨NOVA!':''),e.c,2.6)}catch(x){}
+ try{sfx('level')}catch(x){}
+ evGlow=1.2;
+ try{if(P){rings.push({x:P.x,y:P.y,r:10,max:170,c:e.c,life:.8,maxLife:.8});rings.push({x:P.x,y:P.y,r:5,max:100,c:'#ffffff',life:.5,maxLife:.5})}}catch(x){}
+ try{if(typeof juSpark==='function'&&P)juSpark(P.x,P.y,e.c,30,360);if(typeof juFlash!=='undefined'){juFlash=.35;juFlashC=e.c}}catch(x){}
+ try{renderSlots()}catch(x){}
+}
+
+/* tiro evoluído: depois do tiro normal, reforça as balas novas */
+const evFire=fire;
+fire=function(){
+ const e=evFor(wi),on=e&&evOn[e.id],n0=shots.length;evFire();
+ if(!on||!P)return;
+ const fresh=shots.slice(n0);
+ for(const s of fresh){s.dmg*=e.mul;s.c=e.c;if(e.r)s.r*=e.r;if(e.pierce)s.pierce=Math.max(s.pierce||1,e.pierce);if(e.life)s.life*=e.life;if(e.rainbow)s.evRb=true}
+ if(e.extra&&fresh.length){const b=fresh[0];
+  for(let i=0;i<e.extra;i++){const da=(i%2?1:-1)*(.12+Math.floor(i/2)*.12);
+   const o=Object.assign({},b,{a:b.a+da,hit:new Set()});delete o.x;delete o.y;delete o.vx;delete o.vy;shot(o)}}
+};
+MOD.always.push(dt=>{
+ if(evGlow>0)evGlow-=dt;
+ if(running&&!paused)for(const s of shots)if(s.evRb)s.c='hsl('+((t*400+s.x)%360|0)+',95%,65%)';
+ evBarT-=dt;if(evBarT<=0){evBarT=.5;evBars()}
+});
+MOD.drawOver.push(()=>{
+ if(!running||!P)return;const e=evFor(wi);if(!e||!evOn[e.id])return;
+ const p=.5+.5*Math.sin(t*6);ctx.globalAlpha=.35+.3*p;ctx.strokeStyle=e.c;ctx.lineWidth=2;
+ ctx.beginPath();ctx.arc(P.x,P.y,26+p*3,0,7);ctx.stroke();ctx.globalAlpha=1;
+ ctx.font='16px sans-serif';ctx.textAlign='center';ctx.fillText(e.e,P.x+Math.cos(t*3)*30,P.y+Math.sin(t*3)*30);
+ if(evGlow>0){ctx.globalAlpha=Math.min(1,evGlow);ctx.font='bold 18px sans-serif';ctx.fillStyle='#fff';ctx.fillText(e.e+' '+e.n+'!',P.x,P.y-46-(1.2-evGlow)*30);ctx.globalAlpha=1}
+});
+
+/* barrinha de progresso no slot da arma */
+const evSlots=renderSlots;
+renderSlots=function(){evSlots.apply(this,arguments);evBars()};
+function evBars(){try{evBars0()}catch(x){}}
+function evBars0(){
+ const sl=typeof $==='function'&&$('slots');if(!sl)return;
+ for(const e of EV_LIST){const b=sl.querySelector('[data-arg="'+e.w+'"]');if(!b||b.classList.contains('lock'))continue;
+  let m=b.querySelector('.evB');
+  if(!m){m=document.createElement('em');m.className='evB';m.style.cssText='position:absolute;left:4px;right:4px;bottom:2px;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;pointer-events:none;font-style:normal';
+   const q=document.createElement('i');q.style.cssText='display:block;height:100%;width:0;background:'+e.c;m.appendChild(q);m.evI=q;if(getComputedStyle(b).position==='static')b.style.position='relative';b.appendChild(m)}
+  const on=evOn[e.id],v=on?1:Math.min(1,(evK[e.w]||0)/e.need)*(evHas(e)?1:.9);
+  if(m.evI)m.evI.style.width=Math.round(v*100)+'%';m.title=on?e.n:(evK[e.w]||0)+'/'+e.need;
+  let s=b.querySelector('.evS');if(on&&!s){s=document.createElement('em');s.className='evS';s.textContent=e.e;s.style.cssText='position:absolute;right:2px;top:0;font-size:16px;font-style:normal;pointer-events:none';b.appendChild(s)}
+ }
+}
+
+/* dica no cartão de nível: "combina com ..." */
+if(typeof pgShow==='function'){
+ const evShow=pgShow;
+ pgShow=function(){evShow.apply(this,arguments);try{
+  const e=evFor(wi);if(!e||evOn[e.id]||!pgOpen)return;
+  pgOpen.forEach((c,i)=>{if(c.k!==e.k)return;const b=pgEl&&pgEl.querySelector('[data-pg="'+i+'"]');
+   if(b)b.insertAdjacentHTML('beforeend','<small style="color:'+e.c+';font-size:14px">✨ Combina com '+evWName(e.w)+'!</small>')})}catch(x){}};
+}
+
+/* livro de evoluções */
+TABS.push({id:'evolucoes',emoji:'📖',nome:'Evoluções',
+ render(el){
+  const got=EV_LIST.filter(e=>save.evSeen.includes(e.id)).length;
+  el.innerHTML=`<h2>📖 Evoluções ${got}/${EV_LIST.length}</h2><p style="font-size:16px">Use uma arma bastante e pegue o cartão certo: ela EVOLUI! ✨</p>
+<div class="grid">${EV_LIST.map(e=>{const ok=save.evSeen.includes(e.id),c=evCard(e.k),w=WEAPONS[e.w];
+ const rec=`🎯 ${e.need} abates com ${esc(w?w.n:'?')} + ${c.e} ${esc(c.n)}`;
+ return ok?`<div class="cardx on" style="min-height:120px;font-size:15px;border-color:${e.c}"><div style="font-size:38px">${e.e}</div><b style="color:${e.c}">${esc(e.n)}</b><div>${esc(e.d)}</div><small style="font-size:14px;opacity:.8">${rec}</small></div>`
+  :`<div class="cardx off" style="min-height:120px;font-size:15px"><div style="font-size:38px;filter:grayscale(1)">❓</div><b>???</b><small style="font-size:14px">💡 ${rec}</small>${w&&save.aura<w.req?'<div style="font-size:14px">🔒 arma bloqueada</div>':''}</div>`}).join('')}</div>`;
+ },
+ click(){refreshHub()}});
+
+/* ===== 89-vivo.js ===== */
+/* ===== 89-vivo.js (prefixo vv): mundo vivo — baús, ladrãozinho de aura, mini-eventos, clima ===== */
+save.vvClima=typeof save.vvClima==='boolean'?save.vvClima:true;
+save.vvBaus=Number.isFinite(save.vvBaus)&&save.vvBaus>=0?Math.floor(save.vvBaus):0;
+save.vvLadroes=Number.isFinite(save.vvLadroes)&&save.vvLadroes>=0?Math.floor(save.vvLadroes):0;
+OPTIONS.push({id:'vvClima',emoji:'🌦️',nome:'Clima',get:()=>save.vvClima,set(v){save.vvClima=!!v;persist();vvWx=[]}});
+
+let vvChests=[],vvChestT=50,vvThief=null,vvThiefT=120,vvEv=null,vvEvT=75,vvWx=[],vvStars=[],vvFx=[];
+const vvR=(a,b)=>a+Math.random()*(b-a);
+/* pode haver surpresa agora? */
+function vvOk(){
+ return !!(P&&running&&!spectator&&!creative&&!save.fp&&save.tutDone&&tutorialStep>=3&&!inBelly&&!boss&&
+  !(typeof es!=='undefined'&&es)&&!(typeof muFire!=='undefined'&&muFire)&&!(typeof moRoom!=='undefined'&&moRoom)&&
+  !(typeof uiFirst!=='undefined'&&uiFirst&&t<40))}
+/* algum evento do mapa (50) acontecendo? */
+function vvMuBusy(){
+ try{return (typeof muMoonT!=='undefined'&&muMoonT>0)||(typeof muRainT!=='undefined'&&muRainT>0)||(typeof muFall!=='undefined'&&muFall.length>0)}catch(e){return false}}
+function vvBan(txt,c,s){try{banner(txt,c,s)}catch(e){toast(txt,c)}}
+function vvSpot(minD){let x,y,i=0;do{x=vvR(60,W-60);y=vvR(80,H-70);i++}while(Math.hypot(x-P.x,y-P.y)<minD&&i<25);return{x,y}}
+
+MOD.reset.push(()=>{vvChests=[];vvChestT=vvR(40,60);vvThief=null;vvThiefT=vvR(100,160);vvEv=null;vvEvT=vvR(70,95);vvStars=[];vvFx=[]});
+
+/* ---------- 🎁 baús ---------- */
+function vvOpenChest(c){
+ c.open=true;c.ot=0;save.vvBaus++;sfx('lvl');
+ const r=Math.random();let msg;
+ if(r<.55){const v=Math.round(vvR(25,45)*(1+t/150));
+  for(let k=0;k<10;k++){const a=k/10*6.28;orbs.push({x:c.x,y:c.y,v:Math.max(1,Math.round(v/10)),life:14,vx:Math.cos(a)*140,vy:Math.sin(a)*140})}
+  msg='🎁 Baú de aura!'}
+ else if(r<.85){const tp=['vida','velocidade','forca'][Math.random()*3|0];try{addPotion(tp,1);msg='🎁 Ganhou poção de '+(tp==='forca'?'força':tp)+'!'}catch(e){gainAura(30);msg='🎁 +30 aura!'}}
+ else{try{addEgg(Math.random()<.8?'Comum':'Raro');msg='🎁 Ganhou um ovo! 🥚'}catch(e){gainAura(40);msg='🎁 +40 aura!'}}
+ burst(c.x,c.y,'#ffc94d',22,200);rings.push({x:c.x,y:c.y,r:8,max:60,c:'#ffc94d',life:.4,maxLife:.4});
+ popText(c.x,c.y-30,'🎁','#ffc94d');toast(msg,'#ffc94d');persist();
+}
+function vvChestUpdate(dt){
+ if(vvOk()){vvChestT-=dt;if(vvChestT<=0&&vvChests.filter(c=>!c.open).length<1){const p=vvSpot(160);vvChests.push({x:p.x,y:p.y,life:25,open:false,ot:0,ph:Math.random()*6});vvChestT=vvR(55,85);toast('🎁 Um baú apareceu! Encoste nele','#ffc94d')}}
+ for(const c of vvChests){
+  if(c.open){c.ot+=dt;if(c.ot>1.2)c.dead=true;continue}
+  c.life-=dt;if(c.life<=0){c.dead=true;burst(c.x,c.y,'#9ca3af',8,90);continue}
+  if(!creative&&P&&Math.hypot(P.x-c.x,P.y-c.y)<34)vvOpenChest(c);
+ }
+ vvChests=vvChests.filter(c=>!c.dead);
+}
+function vvChestDraw(){
+ const T=performance.now()/1000;
+ for(const c of vvChests){
+  const bob=c.open?0:Math.sin(T*3+c.ph)*3,blink=!c.open&&c.life<5&&Math.sin(T*14)>0;if(blink)continue;
+  ctx.save();ctx.translate(c.x,c.y+bob);
+  ctx.globalAlpha=.25;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(0,16-bob,18,5,0,0,6.28);ctx.fill();ctx.globalAlpha=1;
+  if(!c.open){ctx.globalAlpha=.25+.15*Math.sin(T*4);ctx.fillStyle='#ffc94d';ctx.beginPath();ctx.arc(0,0,28,0,6.28);ctx.fill();ctx.globalAlpha=1}
+  ctx.fillStyle='#8b5a2b';ctx.fillRect(-17,-4,34,18);ctx.strokeStyle='#4a2c12';ctx.lineWidth=2;ctx.strokeRect(-17,-4,34,18);
+  ctx.save();if(c.open){ctx.translate(-17,-4);ctx.rotate(-Math.min(1.9,c.ot*6));ctx.translate(17,4)}
+  ctx.fillStyle='#a0522d';ctx.beginPath();ctx.moveTo(-17,-4);ctx.lineTo(-17,-12);ctx.quadraticCurveTo(0,-20,17,-12);ctx.lineTo(17,-4);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#ffc94d';ctx.fillRect(-3,-8,6,7);ctx.restore();
+  ctx.fillStyle='#ffc94d';ctx.fillRect(-17,2,34,3);
+  if(c.open){ctx.globalAlpha=Math.max(0,1-c.ot);ctx.fillStyle='#fff3b0';ctx.beginPath();ctx.moveTo(-14,-4);ctx.lineTo(-30,-50);ctx.lineTo(30,-50);ctx.lineTo(14,-4);ctx.fill();ctx.globalAlpha=1}
+  ctx.restore();
+ }
+}
+
+/* ---------- 🦝 ladrãozinho de aura ---------- */
+function vvThiefUpdate(dt){
+ if(!vvThief){
+  if(!vvOk())return;vvThiefT-=dt;
+  if(vvThiefT<=0){vvThiefT=vvR(150,220);if(Math.random()<.6){const p=vvSpot(260),hp=60+lvlOf(save.aura)*25+t*.6;
+   vvThief={x:p.x,y:p.y,hp,max:hp,life:14,a:Math.random()*6.28,flash:0,ph:0};vvBan('🦝 Um ladrãozinho de aura! Pegue ele!','#a78bfa',3)}}
+  return}
+ const h=vvThief;h.life-=dt;h.ph+=dt;h.flash=Math.max(0,h.flash-dt);
+ if(h.life<=0||inBelly||boss||!running){if(h.life<=0){burst(h.x,h.y,'#a78bfa',14,160);toast('🦝 O ladrãozinho fugiu! Fica pra próxima','#a78bfa')}vvThief=null;return}
+ const dx=h.x-P.x,dy=h.y-P.y,d=Math.hypot(dx,dy)||1;
+ let ta=d<260?Math.atan2(dy,dx):h.a+Math.sin(h.ph*1.7)*.8;
+ if(h.x<60)ta=0;else if(h.x>W-60)ta=Math.PI;if(h.y<70)ta=Math.PI/2;else if(h.y>H-60)ta=-Math.PI/2;
+ h.a+=Math.atan2(Math.sin(ta-h.a),Math.cos(ta-h.a))*Math.min(1,dt*4);
+ const sp=d<260?175:110;h.x=Math.max(30,Math.min(W-30,h.x+Math.cos(h.a)*sp*dt));h.y=Math.max(40,Math.min(H-30,h.y+Math.sin(h.a)*sp*dt));
+ if(Math.random()<dt*6&&parts.length<480)parts.push({x:h.x,y:h.y,vx:vvR(-20,20),vy:vvR(-20,20),life:.5,max:.9,c:'#ffc94d',r:2});
+ for(const s of shots){if(s.life<=0||s.hit.has(h))continue;if(Math.hypot(s.x-h.x,s.y-h.y)<(s.r||4)+16){s.hit.add(h);h.hp-=s.dmg||10;h.flash=.08;s.pierce--;if(s.pierce<=0)s.life=0}}
+ if(h.hp<=0){
+  vvThief=null;save.vvLadroes++;sfx('lvl');const v=Math.round((60+lvlOf(save.aura)*12)*(1+t/200));
+  for(let k=0;k<20;k++){const a=k/20*6.28;orbs.push({x:h.x,y:h.y,v:Math.max(1,Math.round(v/20)),life:16,vx:Math.cos(a)*vvR(120,240),vy:Math.sin(a)*vvR(120,240),big:true})}
+  burst(h.x,h.y,'#ffc94d',30,260);rings.push({x:h.x,y:h.y,r:8,max:80,c:'#ffc94d',life:.45,maxLife:.45});
+  vvBan('🦝 Pegou! Chuva de brilho! ✨','#ffc94d',2.5);persist();
+ }
+}
+function vvThiefDraw(){
+ const h=vvThief;if(!h)return;if(h.life<3&&Math.sin(h.ph*16)>0)return;
+ ctx.save();ctx.translate(h.x,h.y);const fl=Math.cos(h.a)<0?-1:1,hop=Math.abs(Math.sin(h.ph*12))*3;
+ ctx.globalAlpha=.25;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(0,13,14,4,0,0,6.28);ctx.fill();ctx.globalAlpha=1;
+ ctx.translate(0,-hop);ctx.scale(fl,1);
+ ctx.fillStyle=h.flash>0?'#fff':'#9ca3af';
+ ctx.save();ctx.rotate(Math.sin(h.ph*10)*.3);ctx.fillRect(-26,-2,14,7);ctx.fillStyle='#374151';ctx.fillRect(-22,-2,3,7);ctx.fillRect(-16,-2,3,7);ctx.restore();
+ ctx.fillStyle=h.flash>0?'#fff':'#9ca3af';ctx.beginPath();ctx.ellipse(0,2,14,10,0,0,6.28);ctx.fill();
+ ctx.beginPath();ctx.arc(11,-6,9,0,6.28);ctx.fill();
+ ctx.beginPath();ctx.moveTo(5,-12);ctx.lineTo(7,-20);ctx.lineTo(11,-13);ctx.moveTo(13,-13);ctx.lineTo(17,-20);ctx.lineTo(18,-11);ctx.fill();
+ ctx.fillStyle='#1f2937';ctx.fillRect(5,-9,14,5);ctx.fillStyle='#fff';ctx.fillRect(8,-8,3,3);ctx.fillRect(14,-8,3,3);
+ ctx.fillStyle='#111';ctx.beginPath();ctx.arc(20,-4,2,0,6.28);ctx.fill();
+ ctx.fillStyle='#ffc94d';ctx.beginPath();ctx.arc(-6,-8,6,0,6.28);ctx.fill();ctx.fillStyle='#8b5a2b';ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.fillText('✦',-6,-5);
+ ctx.restore();
+ const w=40;ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(h.x-w/2,h.y-34,w,5);ctx.fillStyle='#ffc94d';ctx.fillRect(h.x-w/2,h.y-34,w*Math.max(0,h.hp/h.max),5);
+}
+
+/* ---------- mini-eventos ---------- */
+const VV_EVS=[
+ {id:'estrelas',txt:'⭐ Chuva de estrelas! Pegue as estrelas!',c:'#fde047',dur:10},
+ {id:'dourada',txt:'🌕 Lua dourada: inimigos dourados valem dobro!',c:'#ffc94d',dur:25},
+ {id:'neblina',txt:'👻 Neblina! Aura +25% enquanto durar',c:'#c4b5fd',dur:20}
+];
+function vvEvUpdate(dt){
+ if(vvEv){vvEv.t-=dt;if(vvEv.t<=0||!vvOk()){if(vvEv.t<=0)toast('✨ O evento acabou','#b9a8d0');vvEv=null;for(const f of foes)f.vvGold=0}}
+ else if(vvOk()&&!vvMuBusy()){vvEvT-=dt;if(vvEvT<=0){
+  const typeof_mu=typeof muEvT!=='undefined';if(typeof_mu&&muEvT<12){vvEvT=20;return}
+  const e=VV_EVS[Math.random()*VV_EVS.length|0];vvEv={id:e.id,t:e.dur,st:0};vvEvT=vvR(90,130);vvBan(e.txt,e.c,3.5)}}
+ if(vvEv&&vvEv.id==='estrelas'){vvEv.st-=dt;if(vvEv.st<=0&&vvStars.length<8){vvEv.st=.7;vvStars.push({x:vvR(50,W-50),y:-20,vy:vvR(90,140),vx:vvR(-30,30),ph:Math.random()*6})}}
+ if(vvEv&&vvEv.id==='dourada')for(const f of foes)if(f.vvGold===undefined)f.vvGold=Math.random()<.3?1:0;
+ for(const s of vvStars){s.x+=s.vx*dt;s.y+=s.vy*dt;s.ph+=dt*5;if(s.y>H+20)s.dead=true;
+  else if(P&&Math.hypot(P.x-s.x,P.y-s.y)<30){s.dead=true;if(!creative){const v=gainAura(Math.round(5*(1+t/150)));popText(s.x,s.y,'+'+v,'#fde047')}burst(s.x,s.y,'#fde047',8,120);sfx('kill')}}
+ vvStars=vvStars.filter(s=>!s.dead);
+}
+MOD.kill.push(f=>{if(vvEv&&vvEv.id==='dourada'&&f.vvGold===1&&!creative){const F=FOES[f.type];if(F)orbs.push({x:f.x,y:f.y,v:Math.round(F.aura*(1+t/120)),life:14,vx:vvR(-40,40),vy:vvR(-40,40),big:true})}});
+MOD.bonus.push(k=>k==='aura'&&vvEv&&vvEv.id==='neblina'?.25:0);
+function vvStar(x,y,r){ctx.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,q=i%2?r*.45:r;ctx.lineTo(x+Math.cos(a)*q,y+Math.sin(a)*q)}ctx.closePath();ctx.fill()}
+function vvEvDrawUnder(){
+ if(vvEv&&vvEv.id==='dourada'){ctx.strokeStyle='#ffc94d';ctx.lineWidth=3;ctx.globalAlpha=.8;
+  for(const f of foes)if(f.vvGold===1&&!f.dead){ctx.beginPath();ctx.arc(f.x,f.y,f.r+5,0,6.28);ctx.stroke()}ctx.globalAlpha=1}
+}
+function vvEvDrawOver(){
+ if(vvStars.length){ctx.fillStyle='#fde047';for(const s of vvStars){ctx.globalAlpha=.35;ctx.fillRect(s.x-s.vx*.08-1,s.y-26,2,20);ctx.globalAlpha=1;vvStar(s.x,s.y,10+Math.sin(s.ph)*2)}}
+ if(vvEv&&vvEv.id==='dourada'){ctx.fillStyle='#ffc94d';ctx.font='bold 14px sans-serif';for(const f of foes)if(f.vvGold===1&&!f.dead){ctx.textAlign='center';ctx.fillText('✦',f.x,f.y-f.r-6)}}
+}
+function vvEvDrawScreen(){
+ if(!vvEv)return;
+ if(vvEv.id==='neblina'&&P){const a=Math.min(1,vvEv.t,(20-vvEv.t)+.01);const g=ctx.createRadialGradient(P.x,P.y,90,P.x,P.y,Math.max(W,H)*.7);
+  g.addColorStop(0,'rgba(200,200,230,0)');g.addColorStop(1,'rgba(200,200,230,'+(.55*Math.min(1,a))+')');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+ if(vvEv.id==='dourada'){ctx.fillStyle='rgba(255,201,77,.07)';ctx.fillRect(0,0,W,H)}
+}
+
+/* ---------- 🌦️ clima leve por mapa ---------- */
+const VV_CLIMA={cemiterio:'chuva',floresta:'folhas',gelo:'neve',doces:'',vulcao:'',espaco:'',nostalgia:''};
+function vvClimaOn(){return save.vvClima&&!(typeof gfOn==='function'&&!gfOn())&&!save.fp&&!inBelly&&!save.calm&&W>0}
+function vvWxUpdate(dt){
+ const k=VV_CLIMA[save.map];if(!k||!vvClimaOn()){if(vvWx.length)vvWx=[];return}
+ const max=k==='chuva'?50:k==='neve'?28:14;
+ while(vvWx.length<max)vvWx.push({x:Math.random()*W,y:Math.random()*H,s:vvR(.6,1.2),ph:Math.random()*6,k});
+ for(const p of vvWx){
+  if(p.k!==k){p.k=k}
+  if(k==='chuva'){p.y+=520*p.s*dt;p.x-=90*p.s*dt}else if(k==='neve'){p.y+=40*p.s*dt;p.ph+=dt;p.x+=Math.sin(p.ph)*20*dt}else{p.y+=45*p.s*dt;p.ph+=dt*2;p.x+=Math.sin(p.ph)*40*dt}
+  if(p.y>H+10||p.x<-20||p.x>W+20){p.y=-10;p.x=Math.random()*(W+100)}
+ }
+}
+function vvWxDraw(){
+ if(!vvWx.length)return;const k=vvWx[0].k;
+ if(k==='chuva'){ctx.strokeStyle='rgba(170,200,255,.35)';ctx.lineWidth=1.2;ctx.beginPath();for(const p of vvWx){ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+5*p.s,p.y-16*p.s)}ctx.stroke()}
+ else if(k==='neve'){ctx.fillStyle='rgba(255,255,255,.75)';ctx.beginPath();for(const p of vvWx){ctx.moveTo(p.x+3*p.s,p.y);ctx.arc(p.x,p.y,3*p.s,0,6.28)}ctx.fill()}
+ else{for(const p of vvWx){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.ph);ctx.fillStyle=p.s>.9?'rgba(132,204,22,.75)':'rgba(234,179,8,.75)';ctx.beginPath();ctx.ellipse(0,0,6*p.s,3*p.s,0,0,6.28);ctx.fill();ctx.restore()}}
+}
+
+MOD.update.push(dt=>{vvChestUpdate(dt);vvThiefUpdate(dt);vvEvUpdate(dt);vvWxUpdate(dt)});
+MOD.reset.push(()=>{vvWx=[]});
+MOD.drawUnder.push(()=>{vvChestDraw();vvEvDrawUnder()});
+MOD.drawOver.push(()=>{vvThiefDraw();vvEvDrawOver();if(!save.fp)vvWxDraw()});
+MOD.drawScreen.push(()=>{if(running&&P&&!spectator)vvEvDrawScreen()});
 
 /* ===== 90-inicio.js ===== */
 const ro=new ResizeObserver(()=>{resize();draw()});ro.observe(cv);
